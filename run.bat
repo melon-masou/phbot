@@ -4,10 +4,21 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 set "PY_VER=3.12.10"
-set "MIRROR=https://mirrors.aliyun.com"
-set "PY_URL=%MIRROR%/python-release/windows/python-%PY_VER%-embed-amd64.zip"
-set "GET_PIP_URL=%MIRROR%/pypi/get-pip.py"
-set "PIP_INDEX_URL=%MIRROR%/pypi/simple/"
+
+:: Mirror: Aliyun (default)
+set "PY_URL=https://mirrors.aliyun.com/python-release/windows/python-%PY_VER%-embed-amd64.zip"
+set "GET_PIP_URL=https://mirrors.aliyun.com/pypi/get-pip.py"
+set "PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/"
+
+:: Mirror: Huaweicloud + TUNA
+:: set "PY_URL=https://mirrors.huaweicloud.com/python/%PY_VER%/python-%PY_VER%-embed-amd64.zip"
+:: set "GET_PIP_URL=https://bootstrap.pypa.io/get-pip.py"
+:: set "PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple"
+
+:: Mirror: Official (uncomment to use)
+:: set "PY_URL=https://www.python.org/ftp/python/%PY_VER%/python-%PY_VER%-embed-amd64.zip"
+:: set "GET_PIP_URL=https://bootstrap.pypa.io/get-pip.py"
+:: set "PIP_INDEX_URL=https://pypi.org/simple"
 
 set "PYTHONUTF8=1"
 set "PY_DIR=%~dp0.python"
