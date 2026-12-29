@@ -1,0 +1,60 @@
+@echo off
+setlocal
+chcp 65001 >nul
+cd /d "%~dp0"
+
+set "PY_VER=3.12.10"
+set "MIRROR=https://mirrors.aliyun.com"
+set "PY_URL=%MIRROR%/python-release/windows/python-%PY_VER%-embed-amd64.zip"
+set "GET_PIP_URL=%MIRROR%/pypi/get-pip.py"
+set "PIP_INDEX_URL=%MIRROR%/pypi/simple/"
+
+set "PYTHONUTF8=1"
+set "PY_DIR=%~dp0.python"
+set "PY_EXE=%PY_DIR%\python.exe"
+set "PY_ZIP=%PY_DIR%\python-embed.zip"
+set "ENV_FILE=%~dp0.env"
+
+if exist "%PY_EXE%" goto :check_pip
+echo [phbot] Downloading portable Python %PY_VER%...
+if not exist "%PY_DIR%" mkdir "%PY_DIR%"
+curl.exe -fL "%PY_URL%" -o "%PY_ZIP%" || goto :fail
+tar.exe -xf "%PY_ZIP%" -C "%PY_DIR%" || goto :fail
+del /q "%PY_ZIP%" >nul 2>&1
+> "%PY_DIR%\python312._pth" echo python312.zip
+>> "%PY_DIR%\python312._pth" echo .
+>> "%PY_DIR%\python312._pth" echo ..
+>> "%PY_DIR%\python312._pth" echo import site
+
+:check_pip
+if exist "%PY_DIR%\Lib\site-packages\pip" goto :check_deps
+echo [phbot] Installing pip into local Python...
+curl.exe -fL "%GET_PIP_URL%" -o "%PY_DIR%\get-pip.py" || goto :fail
+"%PY_EXE%" "%PY_DIR%\get-pip.py" --no-warn-script-location -i "%PIP_INDEX_URL%" || goto :fail
+del /q "%PY_DIR%\get-pip.py" >nul 2>&1
+
+:check_deps
+"%PY_EXE%" -c "import botpy" >nul 2>&1
+if not errorlevel 1 goto :load_env
+echo [phbot] Installing dependencies...
+"%PY_EXE%" -m pip install --no-warn-script-location -i "%PIP_INDEX_URL%" -r "%~dp0requirements.txt" || goto :fail
+
+:load_env
+if not exist "%ENV_FILE%" (
+    echo [phbot] Missing .env. Create .env and fill QQ_BOT_APPID / QQ_BOT_SECRET.
+    goto :fail
+)
+for /f "usebackq eol=# tokens=1,* delims==" %%A in ("%ENV_FILE%") do (
+    if not "%%~A"=="" set "%%~A=%%~B"
+)
+
+echo [phbot] Starting bot...
+"%PY_EXE%" "%~dp0bot.py" %*
+if errorlevel 1 goto :fail
+goto :eof
+
+:fail
+echo.
+echo [phbot] Failed. Press any key to exit...
+pause >nul
+exit /b 1

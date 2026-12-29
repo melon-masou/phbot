@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -42,7 +43,7 @@ BOTPY_LOG_LEVEL = get_env_str("BOTPY_LOG_LEVEL", "INFO").upper()
 DEFAULT_CONFIG_PATH = Path(
     get_env_str("PHBOT_DEFAULT_CONFIG_PATH", str(Path(__file__).with_name("default_config.json")))
 )
-CONFIG_PATH = Path(get_env_str("PHBOT_CONFIG_PATH", "/data/config.json"))
+CONFIG_PATH = Path(get_env_str("PHBOT_CONFIG_PATH", "./data/config.json"))
 ADMIN_OPENIDS = {
     item.strip()
     for item in get_env_str("ADMIN_OPENIDS", "").split(",")
@@ -763,7 +764,9 @@ class PhBotClient(botpy.Client):
 
 async def run_bot() -> None:
     if not APP_ID or not APP_SECRET:
-        raise RuntimeError("missing QQ_BOT_APPID/APPID or QQ_BOT_SECRET/TOKEN")
+        raise RuntimeError(
+            "missing QQ_BOT_APPID/APPID (--appid) or QQ_BOT_SECRET/TOKEN (--secret)"
+        )
 
     logger.setLevel(BOTPY_LOG_LEVEL)
     config_store = ConfigStore(CONFIG_PATH)
@@ -781,37 +784,115 @@ async def run_bot() -> None:
             logger.info("shutdown requested")
             stop_event.set()
 
+    registered_loop_signals: list[signal.Signals] = []
+    previous_signal_handlers: dict[signal.Signals, Any] = {}
+
+    def request_shutdown_from_signal(_signum: int, _frame: Any) -> None:
+        loop.call_soon_threadsafe(request_shutdown)
+
     for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, request_shutdown)
-
-    async with PhBotClient(config_store=config_store, intents=intents, ext_handlers=False) as client:
-        bot_runner = await client.start(appid=APP_ID, secret=APP_SECRET, ret_coro=True)
-        bot_task = asyncio.create_task(bot_runner, name="botpy-runner")
-        stop_task = asyncio.create_task(stop_event.wait(), name="shutdown-waiter")
-
         try:
-            done, _ = await asyncio.wait(
-                {bot_task, stop_task},
-                return_when=asyncio.FIRST_COMPLETED,
-            )
+            loop.add_signal_handler(sig, request_shutdown)
+            registered_loop_signals.append(sig)
+        except NotImplementedError:
+            # Windows event loops do not implement add_signal_handler.
+            previous_signal_handlers[sig] = signal.getsignal(sig)
+            signal.signal(sig, request_shutdown_from_signal)
 
-            if bot_task in done:
-                await bot_task
-            else:
-                logger.info("closing bot client")
-        finally:
-            stop_task.cancel()
-            await asyncio.gather(stop_task, return_exceptions=True)
-            await client.close()
-            if not bot_task.done():
-                bot_task.cancel()
-            await asyncio.gather(bot_task, return_exceptions=True)
+    try:
+        async with PhBotClient(config_store=config_store, intents=intents, ext_handlers=False) as client:
+            bot_runner = await client.start(appid=APP_ID, secret=APP_SECRET, ret_coro=True)
+            bot_task = asyncio.create_task(bot_runner, name="botpy-runner")
+            stop_task = asyncio.create_task(stop_event.wait(), name="shutdown-waiter")
 
-        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                done, _ = await asyncio.wait(
+                    {bot_task, stop_task},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+
+                if bot_task in done:
+                    await bot_task
+                else:
+                    logger.info("closing bot client")
+            finally:
+                stop_task.cancel()
+                await asyncio.gather(stop_task, return_exceptions=True)
+                await client.close()
+                if not bot_task.done():
+                    bot_task.cancel()
+                await asyncio.gather(bot_task, return_exceptions=True)
+    finally:
+        for sig in registered_loop_signals:
             loop.remove_signal_handler(sig)
+        for sig, prev_handler in previous_signal_handlers.items():
+            signal.signal(sig, prev_handler)
 
 
-def main() -> None:
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Run phbot QQ group bot.")
+    parser.add_argument("--appid", help="QQ bot AppID (env: QQ_BOT_APPID / APPID)")
+    parser.add_argument("--secret", help="QQ bot AppSecret (env: QQ_BOT_SECRET / TOKEN)")
+    parser.add_argument(
+        "--config",
+        help="Path to group config & subscriptions JSON (env: PHBOT_CONFIG_PATH)",
+    )
+    parser.add_argument(
+        "--default-config",
+        help="Path to default config template JSON (env: PHBOT_DEFAULT_CONFIG_PATH)",
+    )
+    parser.add_argument(
+        "--admin-openids",
+        help="Comma-separated admin openids (env: ADMIN_OPENIDS)",
+    )
+    parser.add_argument(
+        "--log-level",
+        help="Logging level, e.g. INFO or DEBUG (env: BOTPY_LOG_LEVEL)",
+    )
+    parser.add_argument(
+        "--window-minutes",
+        type=int,
+        help="Time window in minutes to match assist IDs and markers (env: WINDOW_MINUTES)",
+    )
+    parser.add_argument(
+        "--user-state-limit",
+        type=int,
+        help="Max in-memory user states to keep (env: USER_STATE_LIMIT)",
+    )
+    return parser
+
+
+def apply_cli_args(args: argparse.Namespace) -> None:
+    global APP_ID, APP_SECRET, CONFIG_PATH, DEFAULT_CONFIG_PATH
+    global DEFAULT_GROUP_CONFIG_DICT, ADMIN_OPENIDS, BOTPY_LOG_LEVEL
+    global WINDOW_MINUTES, USER_STATE_LIMIT
+
+    if args.appid is not None:
+        APP_ID = args.appid.strip()
+    if args.secret is not None:
+        APP_SECRET = args.secret.strip()
+    if args.config is not None:
+        CONFIG_PATH = Path(args.config.strip())
+    if args.default_config is not None:
+        DEFAULT_CONFIG_PATH = Path(args.default_config.strip())
+        DEFAULT_GROUP_CONFIG_DICT = load_default_config_dict()
+    if args.admin_openids is not None:
+        ADMIN_OPENIDS = {
+            item.strip()
+            for item in args.admin_openids.split(",")
+            if item.strip()
+        }
+    if args.log_level is not None:
+        BOTPY_LOG_LEVEL = args.log_level.strip().upper()
+    if args.window_minutes is not None:
+        WINDOW_MINUTES = max(1, args.window_minutes)
+    if args.user_state_limit is not None:
+        USER_STATE_LIMIT = max(1, args.user_state_limit)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_arg_parser().parse_args(argv)
+    apply_cli_args(args)
     try:
         asyncio.run(run_bot())
     except KeyboardInterrupt:
