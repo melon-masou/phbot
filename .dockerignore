@@ -1,0 +1,7 @@
+.venv
+__pycache__
+run_local.sh
+test_config.json*
+botpy.log*
+.env
+/data

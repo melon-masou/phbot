@@ -1,0 +1,13 @@
+services:
+  phbot:
+    build: .
+    container_name: phbot
+    restart: unless-stopped
+    environment:
+      - QQ_BOT_APPID=YOUR_APP_ID
+      - QQ_BOT_SECRET=YOUR_APP_SECRET
+      - PHBOT_CONFIG_PATH=/data/config.json
+      # - ADMIN_OPENIDS=
+      # - BOTPY_LOG_LEVEL=INFO
+    volumes:
+      - ./data:/data
