@@ -520,7 +520,15 @@ class PhBotClient(botpy.Client):
         msg_seq: int = 1,
         mention_all: bool = False,
         mention_users: list[str] | None = None,
+        proactive: bool = False,
     ) -> None:
+        group_openid = getattr(message, "group_openid", None) if proactive else None
+
+        def send(**kwargs: Any) -> Any:
+            if group_openid:
+                return self.api.post_group_message(group_openid=group_openid, msg_id=None, msg_seq=None, **kwargs)
+            return message.reply(msg_seq=msg_seq, **kwargs)
+
         if mention_users:
             md_suffixes: list[str] = []
             if mention_all:
@@ -528,11 +536,7 @@ class PhBotClient(botpy.Client):
             md_suffixes.extend(f'<qqbot-at-user id="{uid}" />' for uid in mention_users)
             md_content = f"{content} {' '.join(md_suffixes)}"
             try:
-                await message.reply(
-                    msg_type=2,
-                    markdown={"content": md_content},
-                    msg_seq=msg_seq,
-                )
+                await send(msg_type=2, markdown={"content": md_content})
                 return
             except Exception as exc:
                 logger.warning(f"markdown @user reply failed ({exc}), trying legacy <@openid> text")
@@ -543,7 +547,7 @@ class PhBotClient(botpy.Client):
             text_suffixes.extend(f"<@{uid}>" for uid in mention_users)
             legacy_content = f"{content} {' '.join(text_suffixes)}"
             try:
-                await message.reply(content=legacy_content, msg_seq=msg_seq)
+                await send(content=legacy_content)
                 return
             except Exception as exc:
                 logger.warning(f"legacy <@openid> text reply failed ({exc}), falling back")
@@ -551,11 +555,11 @@ class PhBotClient(botpy.Client):
         if mention_all:
             at_all_content = f"{content} {AT_EVERYONE_TAG}"
             try:
-                await message.reply(content=at_all_content, msg_seq=msg_seq)
+                await send(content=at_all_content)
                 return
             except Exception as exc:
                 logger.warning(f"@everyone reply failed, falling back to plain text: {exc}")
-        await message.reply(content=content, msg_seq=msg_seq)
+        await send(content=content)
 
     async def _try_handle_at_command(
         self,
@@ -703,9 +707,15 @@ class PhBotClient(botpy.Client):
         logger.info(
             f"matched assist: group={group_id} user={user_id} marker={final_marker} assist_ids={final_assist_ids}"
         )
+        use_proactive = False
+        if group_openid := getattr(message, "group_openid", None):
+            try:
+                use_proactive = bool((await self.api.get_group_bot_state(group_openid)).get("allow_proactive_msg"))
+            except Exception as exc:
+                logger.warning(f"failed to query group bot state for {group_openid}: {exc}")
         msg_seq = 1
         for code in final_assist_ids:
-            await self._reply_text(message, code, msg_seq=msg_seq)
+            await self._reply_text(message, code, msg_seq=msg_seq, proactive=use_proactive)
             msg_seq += 1
         followup_text = FOLLOWUP_TEMPLATE.format(
             marker=final_marker,
@@ -722,6 +732,7 @@ class PhBotClient(botpy.Client):
             msg_seq=msg_seq,
             mention_all=group_cfg.at_all,
             mention_users=subscribers,
+            proactive=use_proactive,
         )
 
     def update_state(
