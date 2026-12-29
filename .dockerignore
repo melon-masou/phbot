@@ -5,4 +5,5 @@ run_local.sh
 test_config.json*
 botpy.log*
 .env
+env.txt
 /data

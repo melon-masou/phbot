@@ -24,7 +24,7 @@ set "PYTHONUTF8=1"
 set "PY_DIR=%~dp0.python"
 set "PY_EXE=%PY_DIR%\python.exe"
 set "PY_ZIP=%PY_DIR%\python-embed.zip"
-set "ENV_FILE=%~dp0.env"
+set "ENV_FILE=%~dp0env.txt"
 
 if exist "%PY_EXE%" goto :check_pip
 echo [phbot] Downloading portable Python %PY_VER%...
@@ -52,7 +52,7 @@ echo [phbot] Installing dependencies...
 
 :load_env
 if not exist "%ENV_FILE%" (
-    echo [phbot] Missing .env. Create .env and fill QQ_BOT_APPID / QQ_BOT_SECRET.
+    echo [phbot] Missing env.txt. Create env.txt and fill QQ_BOT_APPID / QQ_BOT_SECRET.
     goto :fail
 )
 for /f "usebackq eol=# tokens=1,* delims==" %%A in ("%ENV_FILE%") do (

@@ -1,7 +1,7 @@
 # phbot
 
 ## Deploy on Windows
-- Modify QQ_BOT_APPID/QQ_BOT_SECRET in .env
+- Modify QQ_BOT_APPID/QQ_BOT_SECRET in env.txt
 - Run `run.bat`
 
 ## Deploy locally
