@@ -7,7 +7,7 @@ set "PY_VER=3.12.10"
 
 :: Mirror: Aliyun (default)
 set "PY_URL=https://mirrors.aliyun.com/python-release/windows/python-%PY_VER%-embed-amd64.zip"
-set "GET_PIP_URL=https://mirrors.aliyun.com/pypi/get-pip.py"
+set "GET_PIP_URL=https://bootstrap.pypa.io/get-pip.py"
 set "PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/"
 
 :: Mirror: Huaweicloud + TUNA
